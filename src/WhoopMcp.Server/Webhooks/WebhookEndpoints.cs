@@ -1,4 +1,5 @@
 using System.Text.Json;
+using WhoopMcp.Server.Caching;
 using WhoopMcp.Server.Options;
 
 namespace WhoopMcp.Server.Webhooks;
@@ -10,7 +11,7 @@ public static class WebhookEndpoints
     public static IEndpointRouteBuilder MapWhoopWebhooks(this IEndpointRouteBuilder app)
     {
         app.MapPost("/webhooks/whoop", async (
-            HttpContext ctx, WhoopOptions options, WebhookEventStore store, TimeProvider time,
+            HttpContext ctx, WhoopOptions options, WebhookEventStore store, IWhoopCache cache, TimeProvider time,
             ILoggerFactory lf, CancellationToken ct) =>
         {
             var log = lf.CreateLogger("WhoopMcp.Webhooks");
@@ -38,8 +39,20 @@ public static class WebhookEndpoints
 
             var added = store.TryAdd(evt with { ReceivedAt = time.GetUtcNow() });
             log.LogInformation("WHOOP webhook {Type} (duplicate: {Duplicate})", evt.Type, !added);
+
+            // Duplicates clear again too: they may be retries of a failed attempt. A 503 makes WHOOP retry,
+            // since otherwise an edit to an old day could stay hidden until the entry expires.
+            if (KindsFor(evt.Type) is { } kinds && !await cache.ClearAsync(kinds, ct))
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             return Results.Ok(); // Respond fast; WHOOP retries non-2xx.
         });
         return app;
     }
+
+    internal static RecordKind[]? KindsFor(string type) => type.Split('.')[0] switch
+    {
+        "workout" => CacheKinds.Workouts,
+        "sleep" or "recovery" => CacheKinds.SleepAndRecovery,
+        _ => null,
+    };
 }

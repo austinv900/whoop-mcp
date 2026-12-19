@@ -29,6 +29,7 @@ recovery, sleep, strain/cycles, workouts, profile and body measurements.
 - **Webhook receiver** at `/webhooks/whoop`. It checks `X-WHOOP-Signature` (HMAC-SHA256), rejects
   timestamps more than 5 minutes off, and drops duplicates by `trace_id`.
 - Retries once on 401 after a refresh. Honors `X-RateLimit-Reset` on 429.
+- **Optional Redis cache** for older records, stored by day. See [Caching](#caching).
 - Runs as non-root with a Docker healthcheck. Health data and tokens are never logged.
 
 ## 1. Create a WHOOP app
@@ -100,6 +101,32 @@ rotating token at the same moment.
 | `WHOOP_TOKEN_STORE_PATH` | `/data/tokens.json` | Token file location |
 | `WHOOP_API_BASE_URL` | `https://api.prod.whoop.com/developer` | Override for testing |
 
+## Caching
+
+Off by default. Set `REDIS_CONNECTION` to a Redis you already run and older records are cached by UTC day:
+
+- **Recent days** (today and the 2 before it) always come live from WHOOP and are then cached.
+- **Older days** are read from the cache. If some are missing, the dates sent to WHOOP are narrowed to just those.
+- If Redis is unreachable, tools call WHOOP directly.
+
+This applies to the `list_*` tools and `summarize_trends`, for ranges up to a year. Everything else is always live.
+
+| Variable | Default | Description |
+|---|---|---|
+| `REDIS_CONNECTION` | (none) | [StackExchange.Redis format](https://stackexchange.github.io/StackExchange.Redis/Configuration), e.g. `host:6379,password=secret,ssl=true`. Not a `redis://` URL. |
+| `CACHE_LIVE_DAYS` | `2` | Days before today that are always live (0-30) |
+| `CACHE_EXPIRY_DAYS` | `30` | How long cached days are kept (1-365) |
+
+**Reaching Redis from the container.** `localhost` is the container itself. For Redis in another container, put both on the
+same Docker network and use its container name. For Redis on the host, Docker Desktop provides `host.docker.internal`; on Linux,
+add `--add-host=host.docker.internal:host-gateway`.
+
+**Edits to older days.** Webhooks clear the affected type automatically. Without webhooks, such an edit can stay hidden until the
+entry expires; ask for a `refresh`, an option on the cached tools. Cycles have no webhooks, so older ones always need this.
+
+**Privacy.** Cached health data is stored unencrypted in Redis. Use a password, and TLS if it isn't on the same machine.
+`revoke_whoop_access` and logging in again delete the previous login's cached data.
+
 ## Endpoints
 
 | Path | Purpose |
@@ -118,6 +145,8 @@ No local SDK is needed; everything builds in Docker.
 docker build --target test .      # run the xUnit v3 test suite
 docker build -t whoop-mcp .       # build the runtime image
 ```
+
+The Redis integration test is skipped unless `TEST_REDIS` (e.g. `localhost:6379`) is set. CI always runs it.
 
 With a local .NET 11 SDK: `dotnet test --solution WhoopMcp.slnx`.
 
@@ -141,6 +170,7 @@ src/WhoopMcp.Server/
   Program.cs            host, transport switch, /mcp API-key filter, healthcheck mode
   Auth/                 token store (atomic file + lock), token manager, OAuth endpoints
   Api/                  typed WHOOP v2 client, models, pagination
+  Caching/              optional Redis cache by day
   Tools/                MCP tool classes
   Insights/             pure trend aggregation
   Webhooks/             signature verification, event buffer, endpoint
