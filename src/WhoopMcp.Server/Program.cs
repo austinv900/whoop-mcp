@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using WhoopMcp.Server.Api;
 using WhoopMcp.Server.Auth;
+using WhoopMcp.Server.Caching;
 using WhoopMcp.Server.Options;
 using WhoopMcp.Server.Webhooks;
 
@@ -35,10 +36,10 @@ builder.Services.AddSingleton<WebhookEventStore>();
 builder.Services.AddSingleton(sp => new WhoopTokenManager(
     new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(30) },
     sp.GetRequiredService<ITokenStore>(), options, sp.GetRequiredService<TimeProvider>(),
-    sp.GetRequiredService<ILogger<WhoopTokenManager>>()));
+    sp.GetRequiredService<ILogger<WhoopTokenManager>>(), sp.GetRequiredService<IWhoopCache>()));
 builder.Services.AddSingleton<IWhoopTokenProvider>(sp => sp.GetRequiredService<WhoopTokenManager>());
 
-builder.Services.AddHttpClient<IWhoopApiClient, WhoopApiClient>(c =>
+builder.Services.AddHttpClient<WhoopApiClient>(c =>
 {
     c.BaseAddress = new Uri(options.ApiBaseUrl);
     c.Timeout = TimeSpan.FromSeconds(30);
@@ -48,6 +49,22 @@ builder.Services.AddHttpClient<IWhoopApiClient, WhoopApiClient>(c =>
 // Set at build time from the release tag (-p:Version); drop the "+<commit>" suffix.
 var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
     ?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
+if (options.RedisConnection is { } redis)
+{
+    RedisDayStore.ParseConnection(redis); // fail at startup, not on first use
+    builder.Services.AddSingleton<IDayStore>(sp => new RedisDayStore(
+        redis, TimeSpan.FromDays(options.CacheExpiryDays), sp.GetRequiredService<ILogger<RedisDayStore>>()));
+    builder.Services.AddSingleton<DayCache>();
+    builder.Services.AddSingleton<IWhoopCache>(sp => sp.GetRequiredService<DayCache>());
+    builder.Services.AddTransient<IWhoopApiClient>(sp =>
+        new CachingWhoopApiClient(sp.GetRequiredService<WhoopApiClient>(), sp.GetRequiredService<DayCache>()));
+}
+else
+{
+    builder.Services.AddSingleton<IWhoopCache>(DisabledCache.Instance);
+    builder.Services.AddTransient<IWhoopApiClient>(sp => sp.GetRequiredService<WhoopApiClient>());
+}
 
 var mcp = builder.Services
     .AddMcpServer(o =>

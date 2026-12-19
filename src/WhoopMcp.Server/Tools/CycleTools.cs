@@ -1,11 +1,12 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using WhoopMcp.Server.Api;
+using WhoopMcp.Server.Caching;
 
 namespace WhoopMcp.Server.Tools;
 
 [McpServerToolType]
-public sealed class CycleTools(IWhoopApiClient whoop, TimeProvider time)
+public sealed class CycleTools(IWhoopApiClient whoop, IWhoopCache cache, TimeProvider time)
 {
     [McpServerTool(Name = "list_cycles", ReadOnly = true)]
     [Description("Lists physiological cycles (WHOOP 'days'), newest first. Each score has strain (0-21), kilojoule, average_heart_rate and max_heart_rate (bpm). A cycle without 'end' is the current one. Returns {records, next_token}; pass next_token to get the next page." + ToolSupport.ScoreStateNote)]
@@ -13,12 +14,14 @@ public sealed class CycleTools(IWhoopApiClient whoop, TimeProvider time)
         [Description("Inclusive ISO-8601 start (default: 7 days before end).")] string? start = null,
         [Description("Exclusive ISO-8601 end (default: now).")] string? end = null,
         [Description("Page size, 1-25 (default 10).")] int limit = 10,
-        [Description("next_token from a previous page.")] string? next_token = null,
+        [Description("next_token from a previous page. Keep start and end the same.")] string? next_token = null,
+        [Description(ToolSupport.RefreshNote)] bool refresh = false,
         CancellationToken ct = default) =>
         ToolSupport.Run(async () =>
         {
             var (s, e) = ToolSupport.Range(start, end, 7, time);
-            return await whoop.ListCyclesAsync(new CollectionQuery(s, e, limit, next_token), ct);
+            var query = await new CollectionQuery(s, e, limit, next_token).WithRefresh(refresh, cache, CacheKinds.Cycles, ct);
+            return await whoop.ListCyclesAsync(query, ct);
         });
 
     [McpServerTool(Name = "get_cycle", ReadOnly = true)]

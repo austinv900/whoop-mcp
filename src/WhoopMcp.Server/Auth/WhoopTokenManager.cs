@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.WebUtilities;
+using WhoopMcp.Server.Caching;
 using WhoopMcp.Server.Options;
 
 namespace WhoopMcp.Server.Auth;
@@ -29,9 +30,11 @@ public sealed class WhoopTokenManager(
     ITokenStore store,
     WhoopOptions options,
     TimeProvider time,
-    ILogger<WhoopTokenManager> logger) : IWhoopTokenProvider
+    ILogger<WhoopTokenManager> logger,
+    IWhoopCache? cache = null) : IWhoopTokenProvider
 {
     private static readonly TimeSpan ExpirySkew = TimeSpan.FromSeconds(60);
+    private readonly IWhoopCache _cache = cache ?? DisabledCache.Instance;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
     // ---------- Authorization code flow ----------
@@ -63,7 +66,10 @@ public sealed class WhoopTokenManager(
             ["client_id"] = options.ClientId,
             ["client_secret"] = options.ClientSecret,
         }, previousRefreshToken: null, ct);
-        await store.SaveAsync(tokens, ct);
+        // The new login may be a different account: give it its own cache and drop the old one.
+        var previous = await store.LoadAsync(ct);
+        await store.SaveAsync(tokens with { CacheId = NewCacheId() }, ct);
+        await _cache.PurgeAccountAsync(previous?.CacheId);
         logger.LogInformation("WHOOP account connected; scopes: {Scope}", tokens.Scope);
     }
 
@@ -86,7 +92,15 @@ public sealed class WhoopTokenManager(
         return new AuthStatus(t is not null, t?.Scope, t?.ExpiresAt, !string.IsNullOrEmpty(t?.RefreshToken), options.LoginUrl);
     }
 
-    public Task DisconnectAsync(CancellationToken ct = default) => store.ClearAsync(ct);
+    /// <returns>false if cached health data could not be deleted and will remain until it expires.</returns>
+    public async Task<bool> DisconnectAsync(CancellationToken ct = default)
+    {
+        var tokens = await store.LoadAsync(ct);
+        await store.ClearAsync(ct);
+        return await _cache.PurgeAccountAsync(tokens?.CacheId);
+    }
+
+    private static string NewCacheId() => Guid.NewGuid().ToString("N");
 
     private bool IsFresh(WhoopTokens t) => t.ExpiresAt - ExpirySkew > time.GetUtcNow();
 
@@ -109,19 +123,20 @@ public sealed class WhoopTokenManager(
             WhoopTokens refreshed;
             try
             {
-                refreshed = await RequestTokensAsync(new Dictionary<string, string>
+                refreshed = (await RequestTokensAsync(new Dictionary<string, string>
                 {
                     ["grant_type"] = "refresh_token",
                     ["refresh_token"] = current.RefreshToken,
                     ["client_id"] = options.ClientId,
                     ["client_secret"] = options.ClientSecret,
                     ["scope"] = "offline",
-                }, current.RefreshToken, ct);
+                }, current.RefreshToken, ct)) with { CacheId = current.CacheId ?? NewCacheId() };
             }
             catch (TokenEndpointException ex) when (ex.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
             {
                 logger.LogWarning("WHOOP rejected the refresh token ({Status}); clearing stored session.", (int)ex.StatusCode);
                 await store.ClearAsync(ct);
+                await _cache.PurgeAccountAsync(current.CacheId);
                 throw NotAuthenticated("The WHOOP session expired or was revoked.");
             }
 

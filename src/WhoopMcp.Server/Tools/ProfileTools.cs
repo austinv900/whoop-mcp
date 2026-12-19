@@ -19,7 +19,7 @@ public sealed class ProfileTools(IWhoopApiClient whoop, WhoopTokenManager tokens
         ToolSupport.Run(async () => await whoop.GetBodyMeasurementAsync(ct));
 
     [McpServerTool(Name = "revoke_whoop_access", Destructive = true, Idempotent = true)]
-    [Description("Disconnects this server from the user's WHOOP account: revokes the OAuth grant at WHOOP (also stops webhooks) and deletes stored tokens. Only call when the user explicitly asks to disconnect.")]
+    [Description("Disconnects this server from the user's WHOOP account: revokes the OAuth grant at WHOOP (also stops webhooks) and deletes stored tokens and cached data. Only call when the user explicitly asks to disconnect.")]
     public Task<string> RevokeAccess(
         [Description("Must be true to confirm the user really wants to disconnect.")] bool confirm,
         CancellationToken ct) =>
@@ -27,7 +27,13 @@ public sealed class ProfileTools(IWhoopApiClient whoop, WhoopTokenManager tokens
         {
             if (!confirm) throw new ArgumentException("Set confirm=true to revoke WHOOP access.");
             await whoop.RevokeAccessAsync(ct);
-            await tokens.DisconnectAsync(ct);
-            return new { revoked = true, message = "WHOOP access revoked and local tokens deleted." };
+            var cacheDeleted = await tokens.DisconnectAsync(ct);
+            return new
+            {
+                revoked = true,
+                message = "WHOOP access revoked and local tokens deleted." + (cacheDeleted
+                    ? ""
+                    : " Cached health data could not be deleted because Redis is unreachable; it will expire on its own."),
+            };
         });
 }

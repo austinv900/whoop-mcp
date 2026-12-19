@@ -45,6 +45,7 @@ public class WhoopTokenManagerTests
 
         Assert.Equal("new-access", token);
         Assert.Equal("new-refresh", store.Tokens!.RefreshToken);
+        Assert.NotNull(store.Tokens.CacheId); // logins from before caching existed get an id here
         Assert.Equal(Now.AddSeconds(3600), store.Tokens.ExpiresAt);
         var (req, body) = handler.Requests.Single();
         Assert.Equal(WhoopOptions.TokenUrl, req.RequestUri!.ToString());
@@ -112,6 +113,19 @@ public class WhoopTokenManagerTests
         Assert.Contains("grant_type=authorization_code", body);
         Assert.Contains("code=the-code", body);
         Assert.Contains("redirect_uri=http%3A%2F%2Flocalhost%3A8080%2Fauth%2Fcallback", body);
+    }
+
+    [Fact]
+    public async Task CacheId_SurvivesRefreshAndChangesOnLogin()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new InMemoryTokenStore(new WhoopTokens("old", "r", Now.AddSeconds(-1), null, "id-1"));
+        var manager = Create(store, TokenEndpoint());
+        await manager.GetAccessTokenAsync(ct);
+        Assert.Equal("id-1", store.Tokens!.CacheId);
+        await manager.ExchangeCodeAsync("code", ct);
+        Assert.NotEqual("id-1", store.Tokens!.CacheId);
+        Assert.NotNull(store.Tokens.CacheId);
     }
 
     [Fact]

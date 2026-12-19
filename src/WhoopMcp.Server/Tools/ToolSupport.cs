@@ -3,6 +3,7 @@ using System.Text.Json;
 using ModelContextProtocol;
 using WhoopMcp.Server.Api;
 using WhoopMcp.Server.Auth;
+using WhoopMcp.Server.Caching;
 
 namespace WhoopMcp.Server.Tools;
 
@@ -10,6 +11,16 @@ internal static class ToolSupport
 {
     public const string ScoreStateNote =
         " Records have score_state SCORED, PENDING_SCORE or UNSCORABLE; score is only present when SCORED.";
+
+    public const string RefreshNote =
+        "Set true to drop cached data of this type first. Only needed if an entry older than a few days was edited or synced late; recent days are always live.";
+
+    /// <summary>Applies the refresh option. If the cache can't be cleared, the query skips it instead.</summary>
+    public static async Task<CollectionQuery> WithRefresh(
+        this CollectionQuery query, bool refresh, IWhoopCache cache, RecordKind[] kinds, CancellationToken ct) =>
+        refresh && string.IsNullOrEmpty(query.NextToken) && !await cache.ClearAsync(kinds, ct)
+            ? query with { BypassCache = true }
+            : query;
 
     public static string Json(object? value) => JsonSerializer.Serialize(value, WhoopJson.Options);
 

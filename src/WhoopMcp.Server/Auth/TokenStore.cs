@@ -7,7 +7,9 @@ public sealed record WhoopTokens(
     [property: JsonPropertyName("access_token")] string AccessToken,
     [property: JsonPropertyName("refresh_token")] string? RefreshToken,
     [property: JsonPropertyName("expires_at")] DateTimeOffset ExpiresAt,
-    [property: JsonPropertyName("scope")] string? Scope);
+    [property: JsonPropertyName("scope")] string? Scope,
+    // Random id for this login; separates accounts that share one Redis.
+    [property: JsonPropertyName("cache_id")] string? CacheId = null);
 
 public interface ITokenStore
 {

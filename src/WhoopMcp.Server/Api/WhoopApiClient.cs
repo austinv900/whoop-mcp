@@ -18,6 +18,9 @@ public sealed record CollectionQuery(DateTimeOffset? Start = null, DateTimeOffse
 {
     public const int MaxLimit = 25;
 
+    /// <summary>Go straight to WHOOP even when caching is enabled.</summary>
+    public bool BypassCache { get; init; }
+
     public Dictionary<string, string?> ToQuery()
     {
         var q = new Dictionary<string, string?>();

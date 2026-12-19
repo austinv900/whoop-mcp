@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using WhoopMcp.Server.Caching;
 using WhoopMcp.Server.Webhooks;
 
 namespace WhoopMcp.Tests;
@@ -75,4 +76,12 @@ public class WebhookTests
         Assert.Equal(["workout.updated"], store.Recent(10, "workout").Select(e => e.Type));
         Assert.True(store.TryAdd(E("a"))); // evicted earlier, so accepted again
     }
+
+    [Theory]
+    [InlineData("workout.deleted", new[] { RecordKind.Workout })]
+    [InlineData("sleep.updated", new[] { RecordKind.Sleep, RecordKind.Recovery })]
+    [InlineData("recovery.updated", new[] { RecordKind.Sleep, RecordKind.Recovery })]
+    [InlineData("something.new", null)]
+    public void EventTypes_ClearTheRightKinds(string type, RecordKind[]? expected) =>
+        Assert.Equal(expected, WebhookEndpoints.KindsFor(type));
 }
