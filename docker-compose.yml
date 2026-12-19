@@ -1,0 +1,17 @@
+services:
+  whoop-mcp:
+    build: .
+    image: whoop-mcp:latest
+    container_name: whoop-mcp
+    env_file: .env
+    environment:
+      MCP_TRANSPORT: http
+    ports:
+      - "127.0.0.1:8080:8080"   # localhost only; put a TLS reverse proxy/tunnel in front for webhooks
+    volumes:
+      - whoop-data:/data
+    restart: unless-stopped
+
+volumes:
+  whoop-data:
+    name: whoop-data   # fixed name so `docker run -v whoop-data:/data` (stdio mode) shares the tokens

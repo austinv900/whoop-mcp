@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WhoopMcp.Server/WhoopMcp.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WhoopMcp.Tests/WhoopMcp.Tests.csproj" />
+  </Folder>
+</Solution>
