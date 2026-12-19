@@ -121,6 +121,19 @@ docker build -t whoop-mcp .       # build the runtime image
 
 With a local .NET 11 SDK: `dotnet test --solution WhoopMcp.slnx`.
 
+### CI and releases
+
+- `.github/workflows/ci.yml` builds, runs the unit tests and smoke tests the image on every pull request and push to `master`.
+- `.github/workflows/release.yml` runs when you push a version tag. It repeats CI, pushes an amd64/arm64 image to
+  Docker Hub, then creates a GitHub release with `.tar.gz`/`.zip` builds (these need the ASP.NET Core 11 runtime) and checksums.
+
+One-time setup: create a Docker Hub access token with read/write access. Then, under **Settings → Secrets and variables →
+Actions**, add the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN`.
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0   # v1.1.0-beta.1 publishes a prerelease
+```
+
 ### Layout
 
 ```
