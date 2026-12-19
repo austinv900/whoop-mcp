@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using WhoopMcp.Server.Api;
@@ -44,10 +45,14 @@ builder.Services.AddHttpClient<IWhoopApiClient, WhoopApiClient>(c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("whoop-mcp/1.0");
 });
 
+// Set at build time from the release tag (-p:Version); drop the "+<commit>" suffix.
+var version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+    ?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
 var mcp = builder.Services
     .AddMcpServer(o =>
     {
-        o.ServerInfo = new() { Name = "whoop-mcp", Version = "1.0.0" };
+        o.ServerInfo = new() { Name = "whoop-mcp", Version = version };
         o.ServerInstructions =
             "Tools for the user's WHOOP data (recovery, sleep, strain/cycles, workouts, profile). " +
             "If a tool reports no connected account, give the user the login URL from get_auth_status. " +
